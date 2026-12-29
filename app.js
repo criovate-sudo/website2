@@ -799,13 +799,13 @@
         const count = state.index.catCounts.get(c.name) || 0;
         const imgSrc = getFastImgSrc(c.image);
         return `
-          <button type="button" data-home-cat="${escapeHtml(c.name)}" class="cat-card group text-left bg-white border-2 border-brand-600/80 hover:border-brand-600 rounded-2xl p-5 flex flex-col items-center text-center cursor-pointer">
-            <div class="w-full h-36 bg-zinc-50 rounded-xl flex items-center justify-center p-3 overflow-hidden mb-4">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(c.name)}" loading="lazy" decoding="async" class="max-h-28 w-auto object-contain group-hover:scale-105 transition-transform duration-200" />
+          <button type="button" data-home-cat="${escapeHtml(c.name)}" class="cat-card group text-left bg-white border-2 border-brand-600/80 hover:border-brand-600 rounded-xl sm:rounded-2xl p-3 sm:p-5 flex flex-col items-center text-center cursor-pointer min-w-0">
+            <div class="w-full h-24 sm:h-36 bg-zinc-50 rounded-lg sm:rounded-xl flex items-center justify-center p-2 sm:p-3 overflow-hidden mb-2.5 sm:mb-4">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(c.name)}" loading="lazy" decoding="async" class="max-h-20 sm:max-h-28 w-auto object-contain group-hover:scale-105 transition-transform duration-200" />
             </div>
-            <h3 class="font-heading text-base font-extrabold text-charcoal-900">${escapeHtml(c.name)}</h3>
-            <p class="text-xs text-zinc-500 mt-1">${state.productsLoaded ? `${count} Model${count === 1 ? '' : 's'}` : 'Explore range'}</p>
-            <span class="mt-3 inline-flex items-center gap-1 text-xs font-bold text-brand-600 group-hover:underline">Shop Now &rarr;</span>
+            <h3 class="font-heading text-xs sm:text-base font-extrabold text-charcoal-900 line-clamp-2 leading-snug">${escapeHtml(c.name)}</h3>
+            <p class="text-[10px] sm:text-xs text-zinc-500 mt-0.5 sm:mt-1">${state.productsLoaded ? `${count} Model${count === 1 ? '' : 's'}` : 'Explore range'}</p>
+            <span class="mt-2 sm:mt-3 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-brand-600 group-hover:underline">Shop Now &rarr;</span>
           </button>
         `;
       }).join('');
@@ -949,21 +949,21 @@
     const priceCls = hasValidPrice(p.price) ? 'text-brand-600 font-extrabold text-sm' : 'text-zinc-600 font-semibold text-xs';
     const status = p.status || 'In Stock';
     return `
-      <article data-view-product="${escapeHtml(p.id)}" role="button" tabindex="0" aria-label="View details for ${escapeHtml(p.name)}" class="product-card bg-white border border-zinc-200 rounded-2xl p-3.5 flex flex-col cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500">
-        <div class="relative w-full h-40 bg-zinc-50 rounded-xl flex items-center justify-center p-2.5 overflow-hidden mb-3">
-          <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" width="180" height="160" class="max-h-32 w-auto object-contain" />
-          ${p.pdf ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold">PDF</span>` : ''}
+      <article data-view-product="${escapeHtml(p.id)}" role="button" tabindex="0" aria-label="View details for ${escapeHtml(p.name)}" class="product-card bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-3.5 flex flex-col cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500 min-w-0">
+        <div class="relative w-full h-28 sm:h-40 bg-zinc-50 rounded-lg sm:rounded-xl flex items-center justify-center p-2 sm:p-2.5 overflow-hidden mb-2 sm:mb-3">
+          <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" width="180" height="160" class="max-h-24 sm:max-h-32 w-auto object-contain" />
+          ${p.pdf ? `<span class="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[8px] sm:text-[9px] font-bold">PDF</span>` : ''}
         </div>
-        <div class="text-[11px] font-extrabold uppercase tracking-wider text-brand-600 truncate">${escapeHtml(p.brand)}</div>
-        <h3 class="font-heading text-xs sm:text-[13px] font-bold text-charcoal-900 mt-1 line-clamp-2 min-h-[2.4rem]">${escapeHtml(p.name)}</h3>
-        <div class="text-[11px] font-mono text-zinc-500 mt-1 truncate">${escapeHtml(p.model || '-')}</div>
-        <div class="mt-2 flex items-center justify-between gap-2">
-          <span class="${priceCls}">${escapeHtml(priceLabel)}</span>
-          <span class="inline-flex items-center gap-1 text-[10px] font-bold text-zinc-600 shrink-0">
+        <div class="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-brand-600 truncate">${escapeHtml(p.brand)}</div>
+        <h3 class="font-heading text-[11px] sm:text-[13px] font-bold text-charcoal-900 mt-0.5 sm:mt-1 line-clamp-2 min-h-[2rem] sm:min-h-[2.4rem] leading-snug">${escapeHtml(p.name)}</h3>
+        <div class="text-[10px] sm:text-[11px] font-mono text-zinc-500 mt-0.5 sm:mt-1 truncate">${escapeHtml(p.model || '-')}</div>
+        <div class="mt-1.5 sm:mt-2 flex flex-wrap items-center justify-between gap-1 sm:gap-2">
+          <span class="${priceCls} truncate">${escapeHtml(priceLabel)}</span>
+          <span class="inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-zinc-600 shrink-0">
             <span class="w-1.5 h-1.5 rounded-full ${statusDotColor(status)}"></span>${escapeHtml(status)}
           </span>
         </div>
-        <button type="button" data-view-product="${escapeHtml(p.id)}" class="mt-3 w-full py-2 rounded-full border-2 border-brand-600 text-brand-600 hover:bg-brand-600 hover:text-white text-xs font-bold transition cursor-pointer">
+        <button type="button" data-view-product="${escapeHtml(p.id)}" class="mt-2 sm:mt-3 w-full py-1.5 sm:py-2 rounded-full border-2 border-brand-600 text-brand-600 hover:bg-brand-600 hover:text-white text-[11px] sm:text-xs font-bold transition cursor-pointer">
           View Details
         </button>
       </article>
@@ -1208,13 +1208,13 @@
       const imgSrc = getFastImgSrc(c.image);
       const refAttr = c.image && c.image.startsWith('idb:') ? `data-media-ref="${escapeHtml(c.image)}"` : '';
       return `
-        <article data-open-cat="${escapeHtml(c.name)}" role="button" tabindex="0" aria-label="Browse ${escapeHtml(c.name)} products" class="cat-card group bg-white border border-zinc-200 rounded-2xl p-4 flex flex-col items-center text-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500">
-          <div class="w-full h-28 bg-zinc-50 rounded-xl flex items-center justify-center p-2 mb-3 overflow-hidden">
-            <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(c.name)}" loading="lazy" decoding="async" class="max-h-24 w-auto object-contain group-hover:scale-105 transition-transform duration-200" />
+        <article data-open-cat="${escapeHtml(c.name)}" role="button" tabindex="0" aria-label="Browse ${escapeHtml(c.name)} products" class="cat-card group bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-4 flex flex-col items-center text-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500 min-w-0">
+          <div class="w-full h-24 sm:h-28 bg-zinc-50 rounded-lg sm:rounded-xl flex items-center justify-center p-2 mb-2 sm:mb-3 overflow-hidden">
+            <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(c.name)}" loading="lazy" decoding="async" class="max-h-20 sm:max-h-24 w-auto object-contain group-hover:scale-105 transition-transform duration-200" />
           </div>
-          <h3 class="font-heading text-xs sm:text-sm font-bold text-charcoal-900 line-clamp-2 min-h-[2.3rem] group-hover:text-brand-600 transition-colors">${escapeHtml(c.name)}</h3>
-          <div class="text-[11px] text-zinc-500 mt-1">${state.productsLoaded ? `${cnt} Model${cnt === 1 ? '' : 's'}` : 'Browse'}</div>
-          <button type="button" data-open-cat="${escapeHtml(c.name)}" class="mt-3 w-full py-2 rounded-full border-2 border-brand-600 text-brand-600 group-hover:bg-brand-600 group-hover:text-white text-xs font-bold transition cursor-pointer">Explore</button>
+          <h3 class="font-heading text-[11px] sm:text-sm font-bold text-charcoal-900 line-clamp-2 min-h-[2rem] sm:min-h-[2.3rem] leading-snug group-hover:text-brand-600 transition-colors">${escapeHtml(c.name)}</h3>
+          <div class="text-[10px] sm:text-[11px] text-zinc-500 mt-0.5 sm:mt-1">${state.productsLoaded ? `${cnt} Model${cnt === 1 ? '' : 's'}` : 'Browse'}</div>
+          <button type="button" data-open-cat="${escapeHtml(c.name)}" class="mt-2 sm:mt-3 w-full py-1.5 sm:py-2 rounded-full border-2 border-brand-600 text-brand-600 group-hover:bg-brand-600 group-hover:text-white text-[11px] sm:text-xs font-bold transition cursor-pointer">Explore</button>
         </article>
       `;
     }).join('');
@@ -1490,7 +1490,7 @@
 
   function updateAdminNavButton() {
     const lbl = document.getElementById('admin-nav-btn-label');
-    if (lbl) lbl.textContent = state.isAdmin ? 'Admin Dashboard' : 'Admin Login';
+    if (lbl) lbl.textContent = state.isAdmin ? 'Admin Dashboard' : 'Login';
   }
 
   /* ---------------- Admin Panel (Strictly 25 rows/page, Async IndexedDB) ---------------- */
