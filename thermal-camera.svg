@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <linearGradient id="thermalImg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1e1b4b"/>
+      <stop offset="30%" stop-color="#7e22ce"/>
+      <stop offset="55%" stop-color="#dc2626"/>
+      <stop offset="80%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#fef08a"/>
+    </linearGradient>
+    <radialGradient id="hotspot" cx="62%" cy="42%" r="34%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="28%" stop-color="#fef08a"/>
+      <stop offset="58%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#7e22ce" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sh" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" fill="#ffffff"/>
+  <ellipse cx="300" cy="512" rx="145" ry="20" fill="url(#sh)"/>
+  <!-- Pistol Grip -->
+  <path d="M242 325 L358 325 L344 494 Q340 508 324 508 L276 508 Q260 508 256 494 Z" fill="#27272a"/>
+  <rect x="266" y="346" width="68" height="12" rx="4" fill="#ea580c"/>
+  <rect x="270" y="370" width="60" height="126" rx="10" fill="#3f3f46"/>
+  <!-- Main Camera Head -->
+  <rect x="172" y="102" width="256" height="232" rx="34" fill="#27272a" stroke="#52525b" stroke-width="2"/>
+  <!-- Orange Rugged Bumper -->
+  <path d="M176 144 Q176 102 218 102 L382 102 Q424 102 424 144 L424 220 L410 220 L410 144 Q410 116 382 116 L218 116 Q190 116 190 144 L190 220 L176 220 Z" fill="#ea580c"/>
+  <!-- Thermal LCD Screen -->
+  <rect x="200" y="128" width="200" height="148" rx="10" fill="#09090b" stroke="#52525b" stroke-width="2"/>
+  <rect x="208" y="136" width="184" height="132" rx="6" fill="url(#thermalImg)"/>
+  <!-- Simulated Thermal Breaker Bar -->
+  <rect x="234" y="168" width="28" height="72" rx="4" fill="#1e1b4b" opacity="0.65"/>
+  <rect x="284" y="168" width="28" height="72" rx="4" fill="#7e22ce" opacity="0.7"/>
+  <rect x="334" y="168" width="28" height="72" rx="4" fill="#dc2626" opacity="0.8"/>
+  <circle cx="344" cy="196" r="46" fill="url(#hotspot)"/>
+  <!-- Crosshair -->
+  <g stroke="#ffffff" stroke-width="2">
+    <line x1="334" y1="196" x2="354" y2="196"/>
+    <line x1="344" y1="186" x2="344" y2="206"/>
+  </g>
+  <text x="218" y="156" font-family="monospace" font-size="13" font-weight="bold" fill="#fff">84.6 °C</text>
+  <text x="348" y="156" font-family="monospace" font-size="10" fill="#fef08a">MAX</text>
+  <text x="218" y="258" font-family="monospace" font-size="10" fill="#e2e8f0">23.4 °C  e=0.95</text>
+  <!-- Keypad Controls -->
+  <circle cx="300" cy="304" r="16" fill="#3f3f46" stroke="#71717a" stroke-width="2"/>
+  <circle cx="300" cy="304" r="6" fill="#ea580c"/>
+  <rect x="230" y="294" width="36" height="20" rx="6" fill="#3f3f46"/>
+  <rect x="334" y="294" width="36" height="20" rx="6" fill="#3f3f46"/>
+</svg>

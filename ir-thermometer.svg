@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <linearGradient id="gunBody" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3f3f46"/>
+      <stop offset="50%" stop-color="#27272a"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+    <radialGradient id="sh" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" fill="#ffffff"/>
+  <ellipse cx="300" cy="510" rx="140" ry="20" fill="url(#sh)"/>
+  <!-- Trigger -->
+  <path d="M278 242 L254 316 Q250 326 268 326 L296 326 L306 242 Z" fill="#ea580c"/>
+  <!-- Handle Grip -->
+  <path d="M294 236 L402 236 L450 486 Q452 504 430 504 L364 504 Q344 504 338 486 Z" fill="url(#gunBody)"/>
+  <path d="M376 264 L416 472" stroke="#ea580c" stroke-width="18" stroke-linecap="round"/>
+  <!-- Barrel Housing -->
+  <path d="M148 164 Q148 134 182 134 L430 134 Q464 134 464 164 L464 234 Q464 256 436 256 L182 256 Q148 256 148 228 Z" fill="url(#gunBody)"/>
+  <!-- Orange Top Cap -->
+  <path d="M174 134 L434 134 Q460 134 460 162 L460 176 L154 176 Q156 134 174 134 Z" fill="#ea580c"/>
+  <!-- IR Lens Front -->
+  <rect x="134" y="152" width="22" height="84" rx="6" fill="#52525b"/>
+  <circle cx="144" cy="180" r="6" fill="#ef4444"/>
+  <!-- Laser Beam Indicator -->
+  <line x1="88" y1="180" x2="134" y2="180" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="6,4" opacity="0.75"/>
+  <!-- LCD Side Display -->
+  <rect x="278" y="182" width="150" height="58" rx="8" fill="#09090b" stroke="#52525b" stroke-width="2"/>
+  <rect x="284" y="188" width="138" height="46" rx="5" fill="#d9f99d"/>
+  <text x="353" y="218" text-anchor="middle" font-family="monospace" font-size="25" font-weight="bold" fill="#18181b">142.5°C</text>
+  <text x="292" y="230" font-family="monospace" font-size="9" fill="#3f3f46">HOLD  12:1  e=0.95</text>
+  <!-- Small Side Buttons -->
+  <circle cx="222" cy="204" r="10" fill="#52525b"/>
+  <circle cx="250" cy="204" r="10" fill="#52525b"/>
+</svg>
