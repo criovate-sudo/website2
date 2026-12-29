@@ -900,6 +900,56 @@
     return false;
   }
 
+  function scoreProductSearch(p, q, tokens) {
+    const model = (p.model || '').toLowerCase();
+    const name  = (p.name || '').toLowerCase();
+    const cat   = (p.category || '').toLowerCase();
+    const brand = (p.brand || '').toLowerCase();
+    let score = 0;
+
+    // 1) Exact / prefix matches jump straight to #1!
+    if (model && model === q) score += 1200;
+    else if (model && model.startsWith(q)) score += 850;
+    if (name === q) score += 800;
+    else if (name.startsWith(q)) score += 650;
+    if (cat === q) score += 600;
+    if (brand === q) score += 550;
+
+    // 2) Full-phrase containment bonuses (earlier in text ranks higher)
+    const mIdx = model.indexOf(q);
+    if (mIdx >= 0) score += 450 - Math.min(80, mIdx * 4);
+    const nIdx = name.indexOf(q);
+    if (nIdx >= 0) score += 380 - Math.min(100, nIdx * 2);
+    const cIdx = cat.indexOf(q);
+    if (cIdx >= 0) score += 300 - Math.min(60, cIdx * 2);
+    if (brand.startsWith(q)) score += 260;
+    else if (brand.includes(q)) score += 200;
+
+    // 3) Multi-word token matching ("fluke clamp", "testo 310", etc.)
+    if (tokens.length > 1) {
+      let matchedAll = true;
+      for (let t = 0; t < tokens.length; t++) {
+        const tok = tokens[t];
+        const inM = model.includes(tok);
+        const inN = name.includes(tok);
+        const inC = cat.includes(tok);
+        const inB = brand.includes(tok);
+        if (!inM && !inN && !inC && !inB) { matchedAll = false; break; }
+        if (inM) score += 90;
+        if (inN) score += 70;
+        if (inC) score += 55;
+        if (inB) score += 45;
+      }
+      if (matchedAll) score += 220;
+    }
+
+    // 4) Slightly penalize generic accessories when user searches a specific instrument type
+    if (score > 0 && cat === 'accessories' && !q.includes('accessor') && !q.includes('hose') && !q.includes('cable') && !q.includes('probe') && !q.includes('adapter') && model !== q) {
+      score -= 120;
+    }
+    return score;
+  }
+
   function getFilteredProducts() {
     const prods = state.catalog.products;
     const hay = state.index.searchHaystack;
@@ -908,8 +958,11 @@
     const prices = state.filters.prices;
     const avail = state.filters.availability;
     const q = state.filters.search.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
 
     const out = [];
+    const scores = q ? new Map() : null;
+
     for (let i = 0; i < prods.length; i++) {
       const p = prods[i];
       if (cats.size && !cats.has(p.category)) continue;
@@ -917,15 +970,37 @@
       if (avail === 'in-stock' && p.status === 'Out of Stock') continue;
       if (avail === 'out-of-stock' && p.status !== 'Out of Stock') continue;
       if (prices.size && !matchesPriceRange(p.price, prices)) continue;
-      if (q && !(hay[i] && hay[i].includes(q))) continue;
+      if (q) {
+        const h = hay[i] || '';
+        let ok = h.includes(q);
+        if (!ok && tokens.length > 1) {
+          ok = true;
+          for (let t = 0; t < tokens.length; t++) {
+            if (!h.includes(tokens[t])) { ok = false; break; }
+          }
+        }
+        if (!ok) continue;
+        scores.set(p, scoreProductSearch(p, q, tokens));
+      }
       out.push(p);
     }
 
     const sort = state.filters.sort;
-    if (sort === 'name-asc') out.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    else if (sort === 'newest') out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    else if (sort === 'price-asc') out.sort((a, b) => (Number(a.price) || 999999999) - (Number(b.price) || 999999999));
-    else if (sort === 'price-desc') out.sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+    if (q && (sort === 'relevance' || sort === 'name-asc')) {
+      out.sort((a, b) => {
+        const diff = (scores.get(b) || 0) - (scores.get(a) || 0);
+        if (diff !== 0) return diff;
+        return (a.name || '').localeCompare(b.name || '');
+      });
+    } else if (sort === 'name-asc' || sort === 'relevance') {
+      out.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    } else if (sort === 'newest') {
+      out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    } else if (sort === 'price-asc') {
+      out.sort((a, b) => (Number(a.price) || 999999999) - (Number(b.price) || 999999999));
+    } else if (sort === 'price-desc') {
+      out.sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+    }
 
     return out;
   }
@@ -1273,10 +1348,22 @@
 
     const prods = state.catalog.products;
     const hay = state.index.searchHaystack;
-    const hits = [];
-    for (let i = 0; i < prods.length && hits.length < 8; i++) {
-      if (hay[i] && hay[i].includes(q)) hits.push(prods[i]);
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const scored = [];
+    for (let i = 0; i < prods.length; i++) {
+      const h = hay[i] || '';
+      let ok = h.includes(q);
+      if (!ok && tokens.length > 1) {
+        ok = true;
+        for (let t = 0; t < tokens.length; t++) {
+          if (!h.includes(tokens[t])) { ok = false; break; }
+        }
+      }
+      if (!ok) continue;
+      scored.push({ p: prods[i], s: scoreProductSearch(prods[i], q, tokens) });
     }
+    scored.sort((a, b) => (b.s - a.s) || (a.p.name || '').localeCompare(b.p.name || ''));
+    const hits = scored.slice(0, 8).map((x) => x.p);
 
     if (!hits.length) {
       dropdownEl.innerHTML = `<div class="p-4 text-xs text-zinc-500 text-center">No instruments found for "<strong>${escapeHtml(q)}</strong>"</div>`;
@@ -1907,12 +1994,23 @@
       }
       const viewAll = e.target.closest('[data-search-view-all]');
       if (viewAll) {
+        const qVal = viewAll.getAttribute('data-search-view-all') || '';
         clearAllFilters();
-        state.filters.search = viewAll.getAttribute('data-search-view-all');
-        document.getElementById('catalog-search-input').value = state.filters.search;
+        state.filters.search = qVal;
+        state.filters.sort = 'relevance';
+        const sortSel = document.getElementById('sort-select');
+        if (sortSel) sortSel.value = 'relevance';
+        const cs = document.getElementById('catalog-search-input'); if (cs) cs.value = qVal;
+        const gs = document.getElementById('global-search-input'); if (gs) gs.value = qVal;
+        const ms = document.getElementById('mobile-search-input'); if (ms) ms.value = qVal;
         document.getElementById('global-search-results')?.classList.add('hidden');
         document.getElementById('mobile-search-results')?.classList.add('hidden');
         navigate('products', { preserveFilters: true });
+        return;
+      }
+      if (e.target.closest('[data-open-login]')) {
+        document.getElementById('mobile-menu')?.classList.add('hidden');
+        if (state.isAdmin) navigate('admin'); else openLoginModal();
         return;
       }
 
@@ -1957,7 +2055,14 @@
       const rmBrand = e.target.closest('[data-rm-brand]');
       if (rmBrand) { state.filters.brands.delete(rmBrand.getAttribute('data-rm-brand')); state.productsPage = 1; state.productsExtraLoaded = 0; renderFilterSidebars(); renderProductsView(); return; }
       if (e.target.closest('[data-rm-avail]')) { state.filters.availability = 'all'; state.productsPage = 1; renderFilterSidebars(); renderProductsView(); return; }
-      if (e.target.closest('[data-rm-search]')) { state.filters.search = ''; document.getElementById('catalog-search-input').value = ''; state.productsPage = 1; renderProductsView(); return; }
+      if (e.target.closest('[data-rm-search]')) {
+        state.filters.search = '';
+        ['catalog-search-input', 'global-search-input', 'mobile-search-input'].forEach((id) => {
+          const el = document.getElementById(id); if (el) el.value = '';
+        });
+        state.productsPage = 1; state.productsExtraLoaded = 0;
+        renderProductsView(); return;
+      }
 
       // Category pill tabs
       const pill = e.target.closest('[data-cat-group]');
@@ -2065,28 +2170,44 @@
       if (state.isAdmin) navigate('admin'); else openLoginModal();
     });
 
-    // Global & Mobile live search (280ms debounced)
+    // Global & Mobile live search (280ms debounced + FIXED submit reading BEFORE clearAllFilters + Enter key!)
+    const runHeaderSearch = (rawQuery) => {
+      const qVal = String(rawQuery || '').trim();
+      clearAllFilters();
+      state.filters.search = qVal;
+      state.filters.sort = qVal ? 'relevance' : 'name-asc';
+      const sortSel = document.getElementById('sort-select');
+      if (sortSel) sortSel.value = state.filters.sort;
+      ['catalog-search-input', 'global-search-input', 'mobile-search-input'].forEach((id) => {
+        const el = document.getElementById(id); if (el) el.value = qVal;
+      });
+      document.getElementById('global-search-results')?.classList.add('hidden');
+      document.getElementById('mobile-search-results')?.classList.add('hidden');
+      navigate('products', { preserveFilters: true });
+    };
+
     const gsIn = document.getElementById('global-search-input');
     const gsRes = document.getElementById('global-search-results');
     const gsClr = document.getElementById('global-search-clear');
     if (gsIn && gsRes) {
       const debouncedGs = debounce(() => renderLiveSearchDropdown(gsIn, gsRes, gsClr));
       gsIn.addEventListener('input', debouncedGs);
-      gsClr?.addEventListener('click', () => { gsIn.value = ''; renderLiveSearchDropdown(gsIn, gsRes, gsClr); });
-      document.getElementById('global-search-submit')?.addEventListener('click', () => {
-        clearAllFilters();
-        state.filters.search = gsIn.value.trim();
-        document.getElementById('catalog-search-input').value = state.filters.search;
-        gsRes.classList.add('hidden');
-        navigate('products', { preserveFilters: true });
+      gsIn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); runHeaderSearch(gsIn.value); }
       });
+      gsClr?.addEventListener('click', () => { gsIn.value = ''; renderLiveSearchDropdown(gsIn, gsRes, gsClr); });
+      document.getElementById('global-search-submit')?.addEventListener('click', () => runHeaderSearch(gsIn.value));
     }
     const msIn = document.getElementById('mobile-search-input');
     const msRes = document.getElementById('mobile-search-results');
     const msClr = document.getElementById('mobile-search-clear');
     if (msIn && msRes) {
       msIn.addEventListener('input', debounce(() => renderLiveSearchDropdown(msIn, msRes, msClr)));
+      msIn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); runHeaderSearch(msIn.value); }
+      });
       msClr?.addEventListener('click', () => { msIn.value = ''; renderLiveSearchDropdown(msIn, msRes, msClr); });
+      document.getElementById('mobile-search-submit')?.addEventListener('click', () => runHeaderSearch(msIn.value));
     }
 
     // Products Sidebar Filters (Event Delegation — instant O(1) count reuse!)
@@ -2132,6 +2253,14 @@
     });
     document.getElementById('catalog-search-input')?.addEventListener('input', debounce((e) => {
       state.filters.search = e.target.value;
+      const sortSel = document.getElementById('sort-select');
+      if (state.filters.search.trim() && (state.filters.sort === 'name-asc' || state.filters.sort === 'relevance')) {
+        state.filters.sort = 'relevance';
+        if (sortSel) sortSel.value = 'relevance';
+      } else if (!state.filters.search.trim() && state.filters.sort === 'relevance') {
+        state.filters.sort = 'name-asc';
+        if (sortSel) sortSel.value = 'name-asc';
+      }
       state.productsPage = 1; state.productsExtraLoaded = 0;
       renderProductsView();
     }));
@@ -2457,6 +2586,15 @@
       const text = `Hello ${getSiteSettings().businessName},\nName: ${fd.get('name') || '-'}\nMessage: ${fd.get('message') || 'General product enquiry'}`;
       window.open(makeWhatsAppUrl(text), '_blank', 'noopener');
     });
+
+    // Global broken-image fallback (zero ugly broken image icons!)
+    document.addEventListener('error', (e) => {
+      const img = e.target;
+      if (img && img.tagName === 'IMG' && !img.dataset.fallbackApplied) {
+        img.dataset.fallbackApplied = '1';
+        img.src = getFallbackImage();
+      }
+    }, true);
 
     window.addEventListener('hashchange', () => {
       const h = window.location.hash.replace('#', '') || 'home';

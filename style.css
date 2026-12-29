@@ -112,6 +112,11 @@ body {
   to   { width: 100%; }
 }
 
+/* Ensure pagination scroll jumps clear the sticky header cleanly */
+#products-grid {
+  scroll-margin-top: 155px;
+}
+
 /* CRITICAL PERFORMANCE: content-visibility for smooth scrolling with large catalogs */
 .product-card {
   content-visibility: auto;
