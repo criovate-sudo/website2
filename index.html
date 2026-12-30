@@ -2313,17 +2313,50 @@ window.__IKONIX_ASSETS__ = {"images/clamp-meter.jpg":"data:image/jpeg;base64,/9j
   }
 
   /* ---------------- Routing (SPA Hash Routing + Deep-Link Slugs — Zero GitHub Pages 404s!) ---------------- */
+  function loadEmbeddedCatalogSync() {
+    const embeddedEl = document.getElementById('ikonix-embedded-catalog');
+    if (!embeddedEl || !embeddedEl.textContent || embeddedEl.textContent.trim().length <= 2) return false;
+    try {
+      const data = safeJsonParse(embeddedEl.textContent);
+      const rawProducts = Array.isArray(data) ? data : (Array.isArray(data.products) ? data.products : []);
+      if (!rawProducts.length) return false;
+      state.catalog.products = rawProducts.map((item, idx) => (item && (item.productName || item.brandName || item._id) && !item.name) ? normalizeImportedProduct(item, idx) : item);
+      if (!localStorage.getItem(META_STORAGE_KEY)) {
+        if (data.settings) state.catalog.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+        if (Array.isArray(data.categories) && data.categories.length) state.catalog.categories = data.categories;
+        if (Array.isArray(data.brands) && data.brands.length) state.catalog.brands = data.brands;
+      }
+      state.productsLoaded = true;
+      state.productsLoading = false;
+      state.loadError = '';
+      rebuildIndex();
+      return true;
+    } catch (e) {
+      console.warn('Embedded catalog sync parse warning:', e);
+      return false;
+    }
+  }
+
   function parseHashRoute(rawHash) {
     const cleaned = String(rawHash || '').replace(/^#\/?/, '').replace(/^\/+/, '').replace(/\/+$/, '');
-    if (!cleaned || cleaned === 'home') return { type: 'page', page: 'home' };
-    const pathOnly = cleaned.split('?')[0];
-    if (pathOnly.startsWith('product-view/')) {
-      return { type: 'product', slug: decodeURIComponent(pathOnly.slice('product-view/'.length)).toLowerCase() };
+    const lower = cleaned.toLowerCase();
+    if (!cleaned || lower === 'home' || lower === 'index.html' || lower === 'index.php') {
+      return { type: 'page', page: 'home' };
     }
-    if (pathOnly.startsWith('category/')) {
+    const pathOnly = cleaned.split('?')[0];
+    const pathLower = pathOnly.toLowerCase();
+    if (pathLower === 'product-view' || pathLower === 'product-view/index.php' || pathLower === 'product-view/index.html' || pathLower === 'products.php' || pathLower === 'products.html') {
+      return { type: 'page', page: 'products' };
+    }
+    if (pathLower.startsWith('product-view/')) {
+      const slug = decodeURIComponent(pathOnly.slice('product-view/'.length)).replace(/\/index\.(php|html)$/i, '').toLowerCase();
+      if (!slug || slug === 'index.php' || slug === 'index.html') return { type: 'page', page: 'products' };
+      return { type: 'product', slug };
+    }
+    if (pathLower.startsWith('category/')) {
       return { type: 'category', slug: decodeURIComponent(pathOnly.slice('category/'.length)).toLowerCase() };
     }
-    if (pathOnly.startsWith('brand/')) {
+    if (pathLower.startsWith('brand/')) {
       return { type: 'brand', slug: decodeURIComponent(pathOnly.slice('brand/'.length)).toLowerCase() };
     }
     return { type: 'page', page: pathOnly };
@@ -4463,29 +4496,44 @@ window.__IKONIX_ASSETS__ = {"images/clamp-meter.jpg":"data:image/jpeg;base64,/9j
   function init() {
     try { ['ikonix_uae_meta_v9','ikonix_uae_meta_v10','ikonix_uae_catalog_v8','ikonix_uae_catalog_v9','ikonix_uae_catalog_v10','ikonix_uae_meta_v11','ikonix_uae_meta_v12','ikonix_uae_meta_v13'].forEach((k) => localStorage.removeItem(k)); } catch {}
     loadMeta();
+    // INSTANT 0ms boot: load embedded 2,149 products synchronously BEFORE first render!
+    const loadedSync = loadEmbeddedCatalogSync();
     applySiteSettings();
     initPromoCarousel();
     initProductsInfiniteScroll();
     bindEvents();
     const initialHash = window.location.hash.replace(/^#\/?/, '') || 'home';
     const initialParsed = parseHashRoute(initialHash);
-    // Set loading flag BEFORE initial navigate() so "No matching products" never flashes during startup!
-    state.productsLoading = false;
     if (initialParsed.type === 'page') {
       navigate(initialParsed.page, { scroll: false });
+    } else if (loadedSync) {
+      applyDeepLink(initialParsed);
     } else {
       state.pendingDeepLink = initialParsed;
       navigate('products', { preserveFilters: true, scroll: false });
     }
     refreshIcons();
-    // Kick off NON-BLOCKING async product load (IndexedDB with timeout -> fetch ./data/products.json)
-    loadProductsCatalog(false);
-    // Defer stale IndexedDB cleanup so it never blocks the initial catalog read
-    setTimeout(() => {
-      ['products_v9', 'products_v10', 'products_v11', 'products_v12', 'products_v13'].forEach((k) => {
-        idbDelete(IDB_CATALOG_STORE, k).catch(() => {});
-      });
-    }, 4000);
+    if (!loadedSync) {
+      // Only fetch externally if no embedded catalog is present (e.g. dev mode)
+      loadProductsCatalog(false);
+    } else {
+      // Silently check IndexedDB in background ONLY to restore custom Admin edits
+      setTimeout(() => {
+        idbGet(IDB_CATALOG_STORE, IDB_PRODUCTS_KEY).then((cached) => {
+          if (cached && cached.version === CATALOG_DATA_VERSION && Array.isArray(cached.products) && cached.products.length > 0 && cached.savedAt) {
+            // Apply saved admin changes if count or first item differs
+            if (cached.products.length !== state.catalog.products.length || (cached.products[0]?.id !== state.catalog.products[0]?.id)) {
+              state.catalog.products = cached.products;
+              rebuildIndex();
+              refreshActiveViews();
+            }
+          }
+        }).catch(() => {});
+        ['products_v9', 'products_v10', 'products_v11', 'products_v12', 'products_v13'].forEach((k) => {
+          idbDelete(IDB_CATALOG_STORE, k).catch(() => {});
+        });
+      }, 1500);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

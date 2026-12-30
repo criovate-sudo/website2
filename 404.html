@@ -7,25 +7,36 @@
   <meta name="robots" content="noindex, follow" />
   <script>
     // GitHub Pages SPA redirect for custom domain (https://ikonixcalibration.com)
-    // Converts direct paths like /product-view/testo-270-cooking-oil-tester -> /#/product-view/testo-270-cooking-oil-tester
+    // Handles legacy PHP/HTML links like /product-view/index.php, /product-view/, /product-view/testo-270-...
     (function () {
       var l = window.location;
-      var path = (l.pathname || '/').replace(/\/+$/, '');
-      if (!path || path === '/404.html' || path === '/index.html') {
+      var raw = (l.pathname || '/').replace(/\/+$/, '');
+      var lower = raw.toLowerCase();
+
+      // Legacy directory or index.php / index.html URLs -> clean products or home route
+      if (!raw || lower === '/404.html' || lower === '/index.html' || lower === '/index.php') {
         l.replace(l.protocol + '//' + l.host + '/#/home');
         return;
       }
-      var target = l.protocol + '//' + l.host + '/#' + path + (l.search || '');
+      if (lower === '/product-view' || lower === '/product-view/index.php' || lower === '/product-view/index.html' || lower === '/products' || lower === '/products.php' || lower === '/products.html') {
+        l.replace(l.protocol + '//' + l.host + '/#/products');
+        return;
+      }
+      if (lower.endsWith('/index.php') || lower.endsWith('/index.html')) {
+        raw = raw.replace(/\/index\.(php|html)$/i, '') || '/home';
+      }
+      // Redirect direct product/category/brand URLs into clean SPA hash routes
+      var target = l.protocol + '//' + l.host + '/#' + raw + (l.search || '');
       l.replace(target);
     })();
   </script>
-  <meta http-equiv="refresh" content="1; url=https://ikonixcalibration.com/#/home" />
+  <meta http-equiv="refresh" content="0; url=https://ikonixcalibration.com/#/products" />
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#fff;color:#18181b;margin:0;padding:24px;text-align:center;">
   <div>
     <h1 style="font-size:20px;margin:0 0 8px;color:#ea580c;">IKONIX Calibration Qatar</h1>
-    <p style="font-size:14px;color:#52525b;margin:0 0 16px;">Redirecting you to the requested page...</p>
-    <a href="https://ikonixcalibration.com/#/home" style="display:inline-block;padding:10px 20px;border-radius:999px;background:#ea580c;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Go to Homepage</a>
+    <p style="font-size:14px;color:#52525b;margin:0 0 16px;">Redirecting you to our product catalog...</p>
+    <a href="https://ikonixcalibration.com/#/products" style="display:inline-block;padding:10px 20px;border-radius:999px;background:#ea580c;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Browse All Products</a>
   </div>
 </body>
 </html>
