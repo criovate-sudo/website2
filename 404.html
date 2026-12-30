@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Redirecting... | IKONIX Calibration Qatar</title>
+  <meta name="robots" content="noindex, follow" />
+  <script>
+    // GitHub Pages SPA redirect for custom domain (https://ikonixcalibration.com)
+    // Converts direct paths like /product-view/testo-270-cooking-oil-tester -> /#/product-view/testo-270-cooking-oil-tester
+    (function () {
+      var l = window.location;
+      var path = (l.pathname || '/').replace(/\/+$/, '');
+      if (!path || path === '/404.html' || path === '/index.html') {
+        l.replace(l.protocol + '//' + l.host + '/#/home');
+        return;
+      }
+      var target = l.protocol + '//' + l.host + '/#' + path + (l.search || '');
+      l.replace(target);
+    })();
+  </script>
+  <meta http-equiv="refresh" content="1; url=https://ikonixcalibration.com/#/home" />
+</head>
+<body style="font-family:system-ui,-apple-system,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#fff;color:#18181b;margin:0;padding:24px;text-align:center;">
+  <div>
+    <h1 style="font-size:20px;margin:0 0 8px;color:#ea580c;">IKONIX Calibration Qatar</h1>
+    <p style="font-size:14px;color:#52525b;margin:0 0 16px;">Redirecting you to the requested page...</p>
+    <a href="https://ikonixcalibration.com/#/home" style="display:inline-block;padding:10px 20px;border-radius:999px;background:#ea580c;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Go to Homepage</a>
+  </div>
+</body>
+</html>

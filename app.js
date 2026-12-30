@@ -18,6 +18,7 @@
   const IDB_CATALOG_STORE    = 'catalog';
   const IDB_MEDIA_STORE      = 'media';
   const IDB_PRODUCTS_KEY     = 'products_qatar_v14';
+  const SITE_BASE_URL        = 'https://ikonixcalibration.com';
   const CURRENCY_CODE        = 'QAR';
   const ADMIN_DEFAULT_USER   = 'admin';
   const ADMIN_DEFAULT_PASS   = 'ikonix2026';
@@ -58,8 +59,14 @@
       pdfCount: 0,
       searchHaystack: [],
       idMap: new Map(),
+      slugMap: new Map(),
+      idToSlug: new Map(),
+      catSlugMap: new Map(),
+      brandSlugMap: new Map(),
       featured: []
     },
+    pendingDeepLink: null,
+    previousRouteHash: '#/products',
     route: 'home',
     adminTab: 'products',
     isAdmin: sessionStorage.getItem(ADMIN_SESSION_KEY) === '1',
@@ -146,6 +153,96 @@
     }
   }
 
+  function slugify(str) {
+    return String(str ?? '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'item';
+  }
+
+  function updateSeoMeta({ title, description, canonicalUrl, image } = {}) {
+    const defaultTitle = 'IKONIX Calibration Qatar | Calibration & Test Instruments';
+    const defaultDesc  = 'IKONIX Calibration Qatar provides reliable calibration, test and measurement instruments from 33 global brands across Al Wakrah, Doha and Qatar. Quotes in QAR.';
+    const defaultUrl   = `${SITE_BASE_URL}/`;
+    const t = title || defaultTitle;
+    const d = description || defaultDesc;
+    const u = canonicalUrl || defaultUrl;
+    document.title = t;
+    const setMeta = (sel, attr, val) => {
+      const el = document.querySelector(sel);
+      if (el && val) el.setAttribute(attr, val);
+    };
+    setMeta('meta[name="description"]', 'content', d);
+    setMeta('meta[property="og:title"]', 'content', t);
+    setMeta('meta[property="og:description"]', 'content', d);
+    setMeta('meta[property="og:url"]', 'content', u);
+    setMeta('meta[name="twitter:title"]', 'content', t);
+    setMeta('meta[name="twitter:description"]', 'content', d);
+    setMeta('link[rel="canonical"]', 'href', u);
+    if (image) {
+      setMeta('meta[property="og:image"]', 'content', image);
+      setMeta('meta[name="twitter:image"]', 'content', image);
+    }
+  }
+
+  function updateProductJsonLd(p, prodUrl) {
+    let el = document.getElementById('dynamic-product-schema');
+    if (!el) {
+      el = document.createElement('script');
+      el.type = 'application/ld+json';
+      el.id = 'dynamic-product-schema';
+      document.head.appendChild(el);
+    }
+    const imgList = Array.isArray(p.images) && p.images.length
+      ? p.images.filter((u) => /^https?:\/\//i.test(u))
+      : (p.image && /^https?:\/\//i.test(p.image) ? [p.image] : []);
+    const offerObj = {
+      '@type': 'Offer',
+      url: prodUrl,
+      priceCurrency: CURRENCY_CODE,
+      availability: p.status === 'Out of Stock' ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+      itemCondition: 'https://schema.org/NewCondition',
+      seller: { '@type': 'Organization', name: 'IKONIX Calibration Qatar' }
+    };
+    if (hasValidPrice(p.price)) offerObj.price = Number(p.price);
+
+    const schema = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: p.name,
+      sku: p.model || p.id,
+      mpn: p.model || p.id,
+      category: p.category,
+      description: String(p.description || `${p.brand} ${p.name} available in Al Wakrah, Doha and across Qatar.`).slice(0, 500),
+      brand: { '@type': 'Brand', name: p.brand },
+      offers: offerObj
+    };
+    if (imgList.length) schema.image = imgList;
+    el.textContent = JSON.stringify(schema);
+  }
+
+  function clearProductJsonLd() {
+    document.getElementById('dynamic-product-schema')?.remove();
+  }
+
+  function updateProductsHeading() {
+    const h1 = document.getElementById('products-page-h1');
+    if (!h1) return;
+    if (state.filters.categories.size === 1) {
+      const cat = Array.from(state.filters.categories)[0];
+      h1.textContent = `${cat} in Qatar`;
+    } else if (state.filters.brands.size === 1) {
+      const br = Array.from(state.filters.brands)[0];
+      h1.textContent = `${br} Instruments in Qatar`;
+    } else if (state.filters.search.trim()) {
+      h1.textContent = `Search Results for "${state.filters.search.trim()}" in Qatar`;
+    } else {
+      h1.textContent = 'Calibration & Test Instruments in Qatar';
+    }
+  }
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -157,10 +254,12 @@
 
   function debounce(fn, wait = SEARCH_DEBOUNCE_MS) {
     let t = null;
-    return (...args) => {
+    const wrapped = (...args) => {
       clearTimeout(t);
-      t = setTimeout(() => fn(...args), wait);
+      t = setTimeout(() => { t = null; fn(...args); }, wait);
     };
+    wrapped.cancel = () => { clearTimeout(t); t = null; };
+    return wrapped;
   }
 
   function resolveAssetMap(ref) {
@@ -367,15 +466,38 @@
     const brandCounts = new Map();
     const catCounts = new Map();
     const idMap = new Map();
+    const slugMap = new Map();
+    const idToSlug = new Map();
+    const catSlugMap = new Map();
+    const brandSlugMap = new Map();
     const haystack = new Array(prods.length);
     const featured = [];
     let inStockCount = 0;
     let outStockCount = 0;
     let pdfCount = 0;
 
+    for (let c = 0; c < state.catalog.categories.length; c++) {
+      const catObj = state.catalog.categories[c];
+      if (catObj && catObj.name) catSlugMap.set(slugify(catObj.name), catObj.name);
+    }
+    for (let b = 0; b < state.catalog.brands.length; b++) {
+      const brObj = state.catalog.brands[b];
+      if (brObj && brObj.name) brandSlugMap.set(slugify(brObj.name), brObj.name);
+    }
+
     for (let i = 0; i < prods.length; i++) {
       const p = prods[i];
       idMap.set(p.id, p);
+      const baseSlug = slugify(p.name);
+      let slug = baseSlug;
+      if (slugMap.has(slug)) {
+        const mSlug = slugify(p.model);
+        slug = (mSlug && mSlug !== 'item') ? `${baseSlug}-${mSlug}` : `${baseSlug}-${String(p.id || i).slice(-6)}`;
+        let n = 2;
+        while (slugMap.has(slug)) { slug = `${baseSlug}-${n}`; n++; }
+      }
+      slugMap.set(slug, p);
+      idToSlug.set(p.id, slug);
       if (p.brand) brandCounts.set(p.brand, (brandCounts.get(p.brand) || 0) + 1);
       if (p.category) catCounts.set(p.category, (catCounts.get(p.category) || 0) + 1);
       if (p.status === 'Out of Stock') outStockCount++;
@@ -385,7 +507,12 @@
       haystack[i] = `${p.name || ''} ${p.brand || ''} ${p.model || ''} ${p.category || ''}`.toLowerCase();
     }
 
-    state.index = { brandCounts, catCounts, inStockCount, outStockCount, pdfCount, searchHaystack: haystack, idMap, featured };
+    state.index = { brandCounts, catCounts, inStockCount, outStockCount, pdfCount, searchHaystack: haystack, idMap, slugMap, idToSlug, catSlugMap, brandSlugMap, featured };
+    if (state.pendingDeepLink) {
+      const link = state.pendingDeepLink;
+      state.pendingDeepLink = null;
+      setTimeout(() => applyDeepLink(link), 0);
+    }
   }
 
   /* ---------------- Async Catalog Loader (IndexedDB -> fetch data/products.json) ---------------- */
@@ -611,18 +738,89 @@
     if (yr) yr.textContent = String(new Date().getFullYear());
   }
 
-  /* ---------------- Routing (SPA) ---------------- */
+  /* ---------------- Routing (SPA Hash Routing + Deep-Link Slugs — Zero GitHub Pages 404s!) ---------------- */
+  function parseHashRoute(rawHash) {
+    const cleaned = String(rawHash || '').replace(/^#\/?/, '').replace(/^\/+/, '').replace(/\/+$/, '');
+    if (!cleaned || cleaned === 'home') return { type: 'page', page: 'home' };
+    const pathOnly = cleaned.split('?')[0];
+    if (pathOnly.startsWith('product-view/')) {
+      return { type: 'product', slug: decodeURIComponent(pathOnly.slice('product-view/'.length)).toLowerCase() };
+    }
+    if (pathOnly.startsWith('category/')) {
+      return { type: 'category', slug: decodeURIComponent(pathOnly.slice('category/'.length)).toLowerCase() };
+    }
+    if (pathOnly.startsWith('brand/')) {
+      return { type: 'brand', slug: decodeURIComponent(pathOnly.slice('brand/'.length)).toLowerCase() };
+    }
+    return { type: 'page', page: pathOnly };
+  }
+
+  function applyDeepLink(parsed) {
+    if (!parsed) return;
+    if (parsed.type === 'product') {
+      const p = state.index.slugMap.get(parsed.slug) || state.index.idMap.get(parsed.slug);
+      navigate('products', { preserveFilters: true, scroll: false, skipSeo: true });
+      if (p) {
+        openProductModal(p.id, { updateHash: false });
+      } else if (!state.productsLoaded) {
+        state.pendingDeepLink = parsed;
+      } else {
+        const kw = parsed.slug.replace(/-/g, ' ');
+        clearAllFilters();
+        state.filters.search = kw;
+        state.filters.sort = 'relevance';
+        const cs = document.getElementById('catalog-search-input'); if (cs) cs.value = kw;
+        renderFilterSidebars();
+        renderProductsView();
+      }
+      return;
+    }
+    if (parsed.type === 'category') {
+      const catName = state.index.catSlugMap.get(parsed.slug) ||
+        (state.catalog.categories.find((c) => slugify(c.name) === parsed.slug)?.name);
+      clearAllFilters();
+      if (catName) state.filters.categories.add(catName);
+      navigate('products', { preserveFilters: true, skipSeo: true });
+      updateSeoMeta({
+        title: `${catName || 'Products'} in Qatar | Calibration Instruments - IKONIX Calibration`,
+        description: `Explore ${catName || 'calibration & test instruments'} in Doha, Al Wakrah and across Qatar. Genuine quality with fast QAR quotations from IKONIX Calibration Qatar.`,
+        canonicalUrl: `${SITE_BASE_URL}/#/category/${parsed.slug}`
+      });
+      return;
+    }
+    if (parsed.type === 'brand') {
+      const brandName = state.index.brandSlugMap.get(parsed.slug) ||
+        (state.catalog.brands.find((b) => slugify(b.name) === parsed.slug)?.name);
+      clearAllFilters();
+      if (brandName) state.filters.brands.add(brandName);
+      navigate('products', { preserveFilters: true, skipSeo: true });
+      updateSeoMeta({
+        title: `${brandName || 'Brands'} Instruments in Qatar | Authorized Supply - IKONIX Calibration`,
+        description: `Genuine ${brandName || 'industrial test'} test, measurement & calibration instruments supplied in Doha, Al Wakrah and across Qatar in QAR.`,
+        canonicalUrl: `${SITE_BASE_URL}/#/brand/${parsed.slug}`
+      });
+    }
+  }
+
   function navigate(route, opts = {}) {
     const valid = ['home', 'products', 'categories', 'brands', 'blog', 'about', 'contact', 'admin'];
-    let target = valid.includes(route) ? route : 'home';
+    const raw = String(route || '').replace(/^#\/?/, '').split('?')[0];
+    if (raw.startsWith('product-view/') || raw.startsWith('category/') || raw.startsWith('brand/')) {
+      applyDeepLink(parseHashRoute(raw));
+      return;
+    }
+    let target = valid.includes(raw) ? raw : 'home';
     if (target === 'admin' && !state.isAdmin) {
       openLoginModal();
       return;
     }
     state.route = target;
-    if (window.location.hash !== `#${target}`) {
-      history.replaceState(null, '', `#${target}`);
+    const newHash = target === 'home' ? '#/home' : `#/${target}`;
+    if (window.location.hash !== newHash && !opts.keepHash) {
+      history.replaceState(null, '', newHash);
     }
+    if (target !== 'admin') state.previousRouteHash = newHash;
+
     document.querySelectorAll('.spa-view').forEach((v) => v.classList.remove('active'));
     const activeView = document.getElementById(`view-${target}`);
     if (activeView) activeView.classList.add('active');
@@ -640,6 +838,23 @@
     }
     if (target !== 'products' && state.autoScrollActive) {
       setAutoScroll(false);
+    }
+
+    if (!opts.skipSeo) {
+      const seoTitles = {
+        home: 'IKONIX Calibration Qatar | Calibration & Test Instruments',
+        products: 'All Products (2,149+ Instruments) | IKONIX Calibration Qatar',
+        categories: '56 Instrument Categories | IKONIX Calibration Qatar',
+        brands: '33 Partner Brands | IKONIX Calibration Qatar',
+        blog: 'Technical Guides & Insights | IKONIX Calibration Qatar',
+        about: 'About Us | IKONIX Calibration Qatar',
+        contact: 'Contact Us — Al Wakrah, Qatar | IKONIX Calibration Qatar',
+        admin: 'Admin CMS - IKONIX Calibration Qatar'
+      };
+      updateSeoMeta({
+        title: seoTitles[target],
+        canonicalUrl: target === 'home' ? `${SITE_BASE_URL}/` : `${SITE_BASE_URL}/#/${target}`
+      });
     }
 
     refreshActiveViews();
@@ -784,7 +999,7 @@
     const logoSrc = b.logo ? getFastImgSrc(b.logo) : '';
     const refAttr = b.logo && b.logo.startsWith('idb:') ? `data-media-ref="${escapeHtml(b.logo)}"` : '';
     if (logoSrc) {
-      return `<img src="${escapeHtml(logoSrc)}" ${refAttr} alt="${escapeHtml(b.name)}" loading="lazy" decoding="async" class="${heightClass} max-w-[140px] w-auto object-contain mx-auto" />`;
+      return `<img src="${escapeHtml(logoSrc)}" ${refAttr} alt="${escapeHtml(b.name)} calibration and test instruments logo in Qatar" loading="lazy" decoding="async" class="${heightClass} max-w-[140px] w-auto object-contain mx-auto" />`;
     }
     return `<span class="font-heading font-extrabold text-sm text-charcoal-900 tracking-tight">${escapeHtml(b.name)}</span>`;
   }
@@ -801,7 +1016,7 @@
         return `
           <button type="button" data-home-cat="${escapeHtml(c.name)}" class="cat-card group text-left bg-white border-2 border-brand-600/80 hover:border-brand-600 rounded-xl sm:rounded-2xl p-3 sm:p-5 flex flex-col items-center text-center cursor-pointer min-w-0">
             <div class="w-full h-24 sm:h-36 bg-zinc-50 rounded-lg sm:rounded-xl flex items-center justify-center p-2 sm:p-3 overflow-hidden mb-2.5 sm:mb-4">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(c.name)}" loading="lazy" decoding="async" class="max-h-20 sm:max-h-28 w-auto object-contain group-hover:scale-105 transition-transform duration-200" />
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(c.name)} in Qatar - IKONIX Calibration" loading="lazy" decoding="async" class="max-h-20 sm:max-h-28 w-auto object-contain group-hover:scale-105 transition-transform duration-200" />
             </div>
             <h3 class="font-heading text-xs sm:text-base font-extrabold text-charcoal-900 line-clamp-2 leading-snug">${escapeHtml(c.name)}</h3>
             <p class="text-[10px] sm:text-xs text-zinc-500 mt-0.5 sm:mt-1">${state.productsLoaded ? `${count} Model${count === 1 ? '' : 's'}` : 'Explore range'}</p>
@@ -1026,7 +1241,7 @@
     return `
       <article data-view-product="${escapeHtml(p.id)}" role="button" tabindex="0" aria-label="View details for ${escapeHtml(p.name)}" class="product-card bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-3.5 flex flex-col cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500 min-w-0">
         <div class="relative w-full h-28 sm:h-40 bg-zinc-50 rounded-lg sm:rounded-xl flex items-center justify-center p-2 sm:p-2.5 overflow-hidden mb-2 sm:mb-3">
-          <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" width="180" height="160" class="max-h-24 sm:max-h-32 w-auto object-contain" />
+          <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(p.brand)} ${escapeHtml(p.name)} in Qatar" loading="lazy" decoding="async" width="180" height="160" class="max-h-24 sm:max-h-32 w-auto object-contain" />
           ${p.pdf ? `<span class="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[8px] sm:text-[9px] font-bold">PDF</span>` : ''}
         </div>
         <div class="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-brand-600 truncate">${escapeHtml(p.brand)}</div>
@@ -1201,6 +1416,7 @@
     if (totalEl) totalEl.textContent = total.toLocaleString();
     state.lastFilteredProducts = filtered;
 
+    updateProductsHeading();
     renderActiveFilterChips();
 
     if (total === 0) {
@@ -1255,6 +1471,8 @@
     if (gs) gs.value = '';
     const ms = document.getElementById('mobile-search-input');
     if (ms) ms.value = '';
+    document.getElementById('global-search-clear')?.classList.add('hidden');
+    document.getElementById('mobile-search-clear')?.classList.add('hidden');
   }
 
   /* ---------------- Categories View ---------------- */
@@ -1285,7 +1503,7 @@
       return `
         <article data-open-cat="${escapeHtml(c.name)}" role="button" tabindex="0" aria-label="Browse ${escapeHtml(c.name)} products" class="cat-card group bg-white border border-zinc-200 rounded-xl sm:rounded-2xl p-2.5 sm:p-4 flex flex-col items-center text-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500 min-w-0">
           <div class="w-full h-24 sm:h-28 bg-zinc-50 rounded-lg sm:rounded-xl flex items-center justify-center p-2 mb-2 sm:mb-3 overflow-hidden">
-            <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(c.name)}" loading="lazy" decoding="async" class="max-h-20 sm:max-h-24 w-auto object-contain group-hover:scale-105 transition-transform duration-200" />
+            <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(c.name)} in Qatar - IKONIX Calibration" loading="lazy" decoding="async" class="max-h-20 sm:max-h-24 w-auto object-contain group-hover:scale-105 transition-transform duration-200" />
           </div>
           <h3 class="font-heading text-[11px] sm:text-sm font-bold text-charcoal-900 line-clamp-2 min-h-[2rem] sm:min-h-[2.3rem] leading-snug group-hover:text-brand-600 transition-colors">${escapeHtml(c.name)}</h3>
           <div class="text-[10px] sm:text-[11px] text-zinc-500 mt-0.5 sm:mt-1">${state.productsLoaded ? `${cnt} Model${cnt === 1 ? '' : 's'}` : 'Browse'}</div>
@@ -1372,7 +1590,7 @@
         <div class="divide-y divide-zinc-100">
           ${hits.map((p) => `
             <button type="button" data-search-pick="${escapeHtml(p.id)}" class="w-full px-4 py-2.5 hover:bg-brand-50 flex items-center gap-3 text-left cursor-pointer transition">
-              <img src="${escapeHtml(getFastImgSrc(p.image))}" alt="" loading="lazy" decoding="async" class="w-10 h-10 object-contain rounded bg-zinc-50 border border-zinc-200 p-0.5 shrink-0" />
+              <img src="${escapeHtml(getFastImgSrc(p.image))}" alt="${escapeHtml(p.brand)} ${escapeHtml(p.name)} in Qatar" loading="lazy" decoding="async" class="w-10 h-10 object-contain rounded bg-zinc-50 border border-zinc-200 p-0.5 shrink-0" />
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-bold text-charcoal-900 truncate">${escapeHtml(p.name)}</div>
                 <div class="text-[11px] text-zinc-500 truncate">${escapeHtml(p.brand)} &bull; ${escapeHtml(p.model || p.category)}</div>
@@ -1390,11 +1608,29 @@
   }
 
   /* ---------------- Product Detail Modal + Multi-Image Gallery + Direct PDF ---------------- */
-  async function openProductModal(productId) {
-    const p = state.index.idMap.get(productId) || state.catalog.products.find((x) => x.id === productId);
+  async function openProductModal(productId, opts = {}) {
+    const p = state.index.idMap.get(productId) || state.index.slugMap.get(productId) || state.catalog.products.find((x) => x.id === productId);
     if (!p) return;
 
     state.activeModalProductId = p.id;
+    const prodSlug = state.index.idToSlug.get(p.id) || slugify(p.name || p.model || p.id);
+    const prodUrl = `${SITE_BASE_URL}/#/product-view/${prodSlug}`;
+    if (opts.updateHash !== false) {
+      const targetHash = `#/product-view/${prodSlug}`;
+      if (window.location.hash !== targetHash) {
+        if (!window.location.hash.startsWith('#/product-view/')) state.previousRouteHash = window.location.hash || '#/products';
+        history.replaceState(null, '', targetHash);
+      }
+    }
+    const seoDesc = `Buy ${p.name}${p.model ? ` (${p.model})` : ''} by ${p.brand} in Al Wakrah, Doha & Qatar. ${String(p.description || '').replace(/\s+/g, ' ').slice(0, 95)}. Fast QAR quotes from IKONIX Calibration Qatar.`;
+    updateSeoMeta({
+      title: `${p.name} | ${p.brand} | Buy in Qatar - IKONIX Calibration`,
+      description: seoDesc,
+      canonicalUrl: prodUrl,
+      image: p.image && /^https?:\/\//i.test(p.image) ? p.image : undefined
+    });
+    updateProductJsonLd(p, prodUrl);
+
     const modal = document.getElementById('product-modal');
     const body = document.getElementById('product-modal-body');
     const imgUrl = await resolveMediaUrl(p.image);
@@ -1402,19 +1638,19 @@
     const status = p.status || 'In Stock';
     const priceLabel = formatPriceAED(p.price);
     const priceLine = hasValidPrice(p.price) ? `\n• Price: ${priceLabel}` : '';
-    const waText = `Hello ${getSiteSettings().businessName},\nI would like to enquire about:\n\n• Product: ${p.name}\n• Brand: ${p.brand}\n• Model: ${p.model}${priceLine}\n\nPlease share availability, final quotation (${CURRENCY_CODE}), and calibration options.`;
+    const waText = `Hello ${getSiteSettings().businessName},\nI would like to enquire about:\n\n• Product: ${p.name}\n• Brand: ${p.brand}\n• Model: ${p.model}${priceLine}\n• Link: ${prodUrl}\n\nPlease share availability, final quotation (${CURRENCY_CODE}), and calibration options.`;
 
     body.innerHTML = `
       <div class="grid md:grid-cols-12 gap-8 items-start">
         <div class="md:col-span-5">
           <div class="bg-zinc-50 border border-zinc-200 rounded-2xl p-6 flex items-center justify-center min-h-[260px]">
-            <img id="modal-main-image" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(p.name)}" decoding="async" class="max-h-72 w-auto object-contain" />
+            <img id="modal-main-image" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(p.brand)} ${escapeHtml(p.name)} in Qatar" decoding="async" class="max-h-72 w-auto object-contain" />
           </div>
           ${Array.isArray(p.images) && p.images.length > 1 ? `
             <div class="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
               ${p.images.map((im, idx) => `
                 <button type="button" data-modal-thumb="${escapeHtml(im)}" class="shrink-0 w-14 h-14 rounded-lg border ${idx === 0 ? 'border-brand-600 ring-2 ring-brand-100' : 'border-zinc-200 hover:border-brand-400'} bg-white p-1 flex items-center justify-center cursor-pointer transition">
-                  <img src="${escapeHtml(im)}" alt="" loading="lazy" decoding="async" class="max-w-full max-h-full object-contain" />
+                  <img src="${escapeHtml(im)}" alt="${escapeHtml(p.name)} image ${idx + 1}" loading="lazy" decoding="async" class="max-w-full max-h-full object-contain" />
                 </button>
               `).join('')}
             </div>
@@ -1495,6 +1731,18 @@
     m.classList.remove('open');
     m.classList.add('hidden');
     document.body.style.overflow = '';
+    if (id === 'product-modal') {
+      state.activeModalProductId = null;
+      clearProductJsonLd();
+      if (window.location.hash.startsWith('#/product-view/')) {
+        const restore = state.previousRouteHash && !state.previousRouteHash.startsWith('#/product-view/') ? state.previousRouteHash : '#/products';
+        history.replaceState(null, '', restore);
+      }
+      updateSeoMeta({
+        title: state.route === 'products' ? 'All Products (2,149+ Instruments) | IKONIX Calibration Qatar' : 'IKONIX Calibration Qatar | Calibration & Test Instruments',
+        canonicalUrl: state.route === 'home' ? `${SITE_BASE_URL}/` : `${SITE_BASE_URL}/#/${state.route}`
+      });
+    }
   }
 
   function triggerDownload(url, filename) {
@@ -1655,7 +1903,7 @@
         <tr class="admin-prod-row hover:bg-brand-50/40 transition">
           <td class="px-4 py-2.5">
             <div class="flex items-center gap-2.5 min-w-0">
-              <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="" loading="lazy" decoding="async" width="40" height="40" class="w-10 h-10 object-contain rounded-lg bg-zinc-50 border border-zinc-200 p-0.5 shrink-0" />
+              <img src="${escapeHtml(imgSrc)}" ${refAttr} alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" width="40" height="40" class="w-10 h-10 object-contain rounded-lg bg-zinc-50 border border-zinc-200 p-0.5 shrink-0" />
               <div class="min-w-0">
                 <div class="font-bold text-charcoal-900 truncate max-w-[200px]">${escapeHtml(p.name)}</div>
                 <div class="text-[11px] font-mono text-zinc-400 truncate">${escapeHtml(p.model || p.id)}</div>
@@ -2170,9 +2418,20 @@
       if (state.isAdmin) navigate('admin'); else openLoginModal();
     });
 
-    // Global & Mobile live search (280ms debounced + FIXED submit reading BEFORE clearAllFilters + Enter key!)
+    // Global & Mobile live search (280ms debounced + cancels pending dropdown timer on submit/clear!)
+    const gsIn = document.getElementById('global-search-input');
+    const gsRes = document.getElementById('global-search-results');
+    const gsClr = document.getElementById('global-search-clear');
+    const msIn = document.getElementById('mobile-search-input');
+    const msRes = document.getElementById('mobile-search-results');
+    const msClr = document.getElementById('mobile-search-clear');
+    const debouncedGs = gsIn && gsRes ? debounce(() => renderLiveSearchDropdown(gsIn, gsRes, gsClr)) : null;
+    const debouncedMs = msIn && msRes ? debounce(() => renderLiveSearchDropdown(msIn, msRes, msClr)) : null;
+
     const runHeaderSearch = (rawQuery) => {
       const qVal = String(rawQuery || '').trim();
+      debouncedGs?.cancel();
+      debouncedMs?.cancel();
       clearAllFilters();
       state.filters.search = qVal;
       state.filters.sort = qVal ? 'relevance' : 'name-asc';
@@ -2181,32 +2440,27 @@
       ['catalog-search-input', 'global-search-input', 'mobile-search-input'].forEach((id) => {
         const el = document.getElementById(id); if (el) el.value = qVal;
       });
-      document.getElementById('global-search-results')?.classList.add('hidden');
-      document.getElementById('mobile-search-results')?.classList.add('hidden');
+      if (gsClr) gsClr.classList.toggle('hidden', !qVal);
+      if (msClr) msClr.classList.toggle('hidden', !qVal);
+      if (gsRes) gsRes.classList.add('hidden');
+      if (msRes) msRes.classList.add('hidden');
       navigate('products', { preserveFilters: true });
     };
 
-    const gsIn = document.getElementById('global-search-input');
-    const gsRes = document.getElementById('global-search-results');
-    const gsClr = document.getElementById('global-search-clear');
-    if (gsIn && gsRes) {
-      const debouncedGs = debounce(() => renderLiveSearchDropdown(gsIn, gsRes, gsClr));
+    if (gsIn && gsRes && debouncedGs) {
       gsIn.addEventListener('input', debouncedGs);
       gsIn.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); runHeaderSearch(gsIn.value); }
       });
-      gsClr?.addEventListener('click', () => { gsIn.value = ''; renderLiveSearchDropdown(gsIn, gsRes, gsClr); });
+      gsClr?.addEventListener('click', () => { debouncedGs.cancel(); gsIn.value = ''; renderLiveSearchDropdown(gsIn, gsRes, gsClr); });
       document.getElementById('global-search-submit')?.addEventListener('click', () => runHeaderSearch(gsIn.value));
     }
-    const msIn = document.getElementById('mobile-search-input');
-    const msRes = document.getElementById('mobile-search-results');
-    const msClr = document.getElementById('mobile-search-clear');
-    if (msIn && msRes) {
-      msIn.addEventListener('input', debounce(() => renderLiveSearchDropdown(msIn, msRes, msClr)));
+    if (msIn && msRes && debouncedMs) {
+      msIn.addEventListener('input', debouncedMs);
       msIn.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); runHeaderSearch(msIn.value); }
       });
-      msClr?.addEventListener('click', () => { msIn.value = ''; renderLiveSearchDropdown(msIn, msRes, msClr); });
+      msClr?.addEventListener('click', () => { debouncedMs.cancel(); msIn.value = ''; renderLiveSearchDropdown(msIn, msRes, msClr); });
       document.getElementById('mobile-search-submit')?.addEventListener('click', () => runHeaderSearch(msIn.value));
     }
 
@@ -2597,8 +2851,9 @@
     }, true);
 
     window.addEventListener('hashchange', () => {
-      const h = window.location.hash.replace('#', '') || 'home';
-      navigate(h, { preserveFilters: true, scroll: false });
+      const parsed = parseHashRoute(window.location.hash);
+      if (parsed.type === 'page') navigate(parsed.page, { preserveFilters: true, scroll: false });
+      else applyDeepLink(parsed);
     });
   }
 
@@ -2610,10 +2865,16 @@
     initPromoCarousel();
     initProductsInfiniteScroll();
     bindEvents();
-    const initialHash = window.location.hash.replace('#', '') || 'home';
+    const initialHash = window.location.hash.replace(/^#\/?/, '') || 'home';
+    const initialParsed = parseHashRoute(initialHash);
     // Set loading flag BEFORE initial navigate() so "No matching products" never flashes during startup!
     state.productsLoading = false;
-    navigate(initialHash, { scroll: false });
+    if (initialParsed.type === 'page') {
+      navigate(initialParsed.page, { scroll: false });
+    } else {
+      state.pendingDeepLink = initialParsed;
+      navigate('products', { preserveFilters: true, scroll: false });
+    }
     refreshIcons();
     // Kick off NON-BLOCKING async product load (IndexedDB with timeout -> fetch ./data/products.json)
     loadProductsCatalog(false);
