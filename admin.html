@@ -2333,20 +2333,48 @@ window.__IKONIX_ASSETS__ = {"images/clamp-meter.jpg":"data:image/jpeg;base64,/9j
   function applyDeepLink(parsed) {
     if (!parsed) return;
     if (parsed.type === 'product') {
-      const p = state.index.slugMap.get(parsed.slug) || state.index.idMap.get(parsed.slug);
+      const pExact = state.index.slugMap.get(parsed.slug) || state.index.idMap.get(parsed.slug);
       navigate('products', { preserveFilters: true, scroll: false, skipSeo: true });
-      if (p) {
-        openProductModal(p.id, { updateHash: false });
+      if (pExact) {
+        openProductModal(pExact.id, { updateHash: false });
       } else if (!state.productsLoaded) {
         state.pendingDeepLink = parsed;
       } else {
-        const kw = parsed.slug.replace(/-/g, ' ');
-        clearAllFilters();
-        state.filters.search = kw;
-        state.filters.sort = 'relevance';
-        const cs = document.getElementById('catalog-search-input'); if (cs) cs.value = kw;
-        renderFilterSidebars();
-        renderProductsView();
+        // Smart fuzzy matcher for legacy Google-indexed URLs (e.g. /product-view/testo-270-cooking-oil-tester)
+        const slugTokens = parsed.slug.split('-').filter((t) => t.length >= 2);
+        let bestProd = null;
+        let bestScore = 0;
+        const prods = state.catalog.products;
+        for (let i = 0; i < prods.length; i++) {
+          const cand = prods[i];
+          const text = `${cand.brand || ''} ${cand.model || ''} ${cand.name || ''} ${cand.description || ''}`.toLowerCase();
+          let matched = 0;
+          let score = 0;
+          for (let t = 0; t < slugTokens.length; t++) {
+            const tok = slugTokens[t];
+            if (text.includes(tok)) {
+              matched++;
+              score += /\d/.test(tok) ? 120 : 40;
+              if ((cand.model || '').toLowerCase().includes(tok)) score += 100;
+              if ((cand.name || '').toLowerCase().includes(tok)) score += 60;
+            }
+          }
+          if (matched >= 2 && score > bestScore) {
+            bestScore = score;
+            bestProd = cand;
+          }
+        }
+        if (bestProd && bestScore >= 200) {
+          openProductModal(bestProd.id, { updateHash: true });
+        } else {
+          const kw = slugTokens.slice(0, 3).join(' ');
+          clearAllFilters();
+          state.filters.search = kw;
+          state.filters.sort = 'relevance';
+          const cs = document.getElementById('catalog-search-input'); if (cs) cs.value = kw;
+          renderFilterSidebars();
+          renderProductsView();
+        }
       }
       return;
     }
