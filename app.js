@@ -769,13 +769,21 @@
     if (!cleaned || lower === 'home' || lower === 'index.html' || lower === 'index.php') {
       return { type: 'page', page: 'home' };
     }
-    const pathOnly = cleaned.split('?')[0];
+    const qIdx = cleaned.indexOf('?');
+    const pathOnly = qIdx >= 0 ? cleaned.slice(0, qIdx) : cleaned;
+    const qs = qIdx >= 0 ? cleaned.slice(qIdx + 1) : '';
     const pathLower = pathOnly.toLowerCase();
+    if (pathLower === 'products' && qs) {
+      const sp = new URLSearchParams(qs);
+      const qVal = sp.get('q') || sp.get('search') || '';
+      if (qVal) return { type: 'search', query: qVal };
+    }
     if (pathLower === 'product-view' || pathLower === 'product-view/index.php' || pathLower === 'product-view/index.html' || pathLower === 'products.php' || pathLower === 'products.html') {
       return { type: 'page', page: 'products' };
     }
-    if (pathLower.startsWith('product-view/')) {
-      const slug = decodeURIComponent(pathOnly.slice('product-view/'.length)).replace(/\/index\.(php|html)$/i, '').toLowerCase();
+    if (pathLower.startsWith('product-view/') || pathLower.startsWith('product/') || pathLower.startsWith('item/')) {
+      const rest = pathOnly.replace(/^[^/]+\//, '');
+      const slug = decodeURIComponent(rest).replace(/\/index\.(php|html)$/i, '').toLowerCase();
       if (!slug || slug === 'index.php' || slug === 'index.html') return { type: 'page', page: 'products' };
       return { type: 'product', slug };
     }
@@ -790,9 +798,20 @@
 
   function applyDeepLink(parsed) {
     if (!parsed) return;
+    if (parsed.type === 'search') {
+      clearAllFilters();
+      state.filters.search = parsed.query;
+      state.filters.sort = 'relevance';
+      const sortSel = document.getElementById('sort-select'); if (sortSel) sortSel.value = 'relevance';
+      ['catalog-search-input', 'global-search-input', 'mobile-search-input'].forEach((id) => {
+        const el = document.getElementById(id); if (el) el.value = parsed.query;
+      });
+      navigate('products', { preserveFilters: true, skipHistory: true });
+      return;
+    }
     if (parsed.type === 'product') {
       const pExact = state.index.slugMap.get(parsed.slug) || state.index.idMap.get(parsed.slug);
-      navigate('products', { preserveFilters: true, scroll: false, skipSeo: true });
+      navigate('products', { preserveFilters: true, scroll: false, skipSeo: true, keepModal: true, replace: true });
       if (pExact) {
         openProductModal(pExact.id, { updateHash: false });
       } else if (!state.productsLoaded) {
@@ -877,10 +896,28 @@
     }
     state.route = target;
     const newHash = target === 'home' ? '#/home' : `#/${target}`;
-    if (window.location.hash !== newHash && !opts.keepHash) {
-      history.replaceState(null, '', newHash);
+    if (window.location.hash !== newHash && !opts.keepHash && !opts.skipHistory) {
+      if (opts.replace) history.replaceState(null, '', newHash);
+      else history.pushState(null, '', newHash);
     }
     if (target !== 'admin') state.previousRouteHash = newHash;
+
+    // Always close any open product/video modal when navigating to a full page (e.g. Back / Home!)
+    if (!opts.keepModal) {
+      const pm = document.getElementById('product-modal');
+      if (pm && !pm.classList.contains('hidden')) {
+        pm.classList.remove('open');
+        pm.classList.add('hidden');
+        document.body.style.overflow = '';
+        state.activeModalProductId = null;
+        clearProductJsonLd();
+      }
+      const vm = document.getElementById('video-modal');
+      if (vm && !vm.classList.contains('hidden')) {
+        const ifr = document.getElementById('video-modal-iframe'); if (ifr) ifr.src = '';
+        vm.classList.remove('open'); vm.classList.add('hidden'); document.body.style.overflow = '';
+      }
+    }
 
     document.querySelectorAll('.spa-view').forEach((v) => v.classList.remove('active'));
     const activeView = document.getElementById(`view-${target}`);
@@ -1669,7 +1706,7 @@
   }
 
   /* ---------------- Product Detail Modal + Multi-Image Gallery + Direct PDF ---------------- */
-  async function openProductModal(productId, opts = {}) {
+  function openProductModal(productId, opts = {}) {
     const p = state.index.idMap.get(productId) || state.index.slugMap.get(productId) || state.catalog.products.find((x) => x.id === productId);
     if (!p) return;
 
@@ -1679,8 +1716,8 @@
     if (opts.updateHash !== false) {
       const targetHash = `#/product-view/${prodSlug}`;
       if (window.location.hash !== targetHash) {
-        if (!window.location.hash.startsWith('#/product-view/')) state.previousRouteHash = window.location.hash || '#/products';
-        history.replaceState(null, '', targetHash);
+        if (!window.location.hash.startsWith('#/product-view/')) state.previousRouteHash = window.location.hash || '#/home';
+        history.pushState({ modal: true }, '', targetHash);
       }
     }
     const seoDesc = `Buy ${p.name}${p.model ? ` (${p.model})` : ''} by ${p.brand} in Al Wakrah, Doha & Qatar. ${String(p.description || '').replace(/\s+/g, ' ').slice(0, 95)}. Fast QAR quotes from IKONIX Calibration Qatar.`;
@@ -1693,8 +1730,10 @@
     updateProductJsonLd(p, prodUrl);
 
     const modal = document.getElementById('product-modal');
+    const panel = document.getElementById('product-modal-panel');
     const body = document.getElementById('product-modal-body');
-    const imgUrl = await resolveMediaUrl(p.image);
+    const imgUrl = getFastImgSrc(p.image);
+    const mainRefAttr = p.image && p.image.startsWith('idb:') ? `data-media-ref="${escapeHtml(p.image)}"` : '';
     const specsEntries = Object.entries(p.specs || {});
     const status = p.status || 'In Stock';
     const priceLabel = formatPriceAED(p.price);
@@ -1705,7 +1744,7 @@
       <div class="grid md:grid-cols-12 gap-8 items-start">
         <div class="md:col-span-5">
           <div class="bg-zinc-50 border border-zinc-200 rounded-2xl p-6 flex items-center justify-center min-h-[260px]">
-            <img id="modal-main-image" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(p.brand)} ${escapeHtml(p.name)} in Qatar" decoding="async" class="max-h-72 w-auto object-contain" />
+            <img id="modal-main-image" src="${escapeHtml(imgUrl)}" ${mainRefAttr} alt="${escapeHtml(p.brand)} ${escapeHtml(p.name)} in Qatar" decoding="async" class="max-h-72 w-auto object-contain" />
           </div>
           ${Array.isArray(p.images) && p.images.length > 1 ? `
             <div class="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
@@ -1781,6 +1820,8 @@
     });
 
     modal.classList.remove('hidden');
+    if (panel) panel.scrollTop = 0;
+    hydrateIdbImages(body);
     requestAnimationFrame(() => modal.classList.add('open'));
     document.body.style.overflow = 'hidden';
     refreshIcons(modal);
@@ -2602,8 +2643,16 @@
       renderAdminProductsTable();
     }));
 
-    // Modals close buttons & backdrop clicks
+    // Modals close / back / home buttons & backdrop clicks
     document.getElementById('product-modal-close')?.addEventListener('click', () => closeModal('product-modal'));
+    document.getElementById('product-modal-back')?.addEventListener('click', () => {
+      if (window.history.length > 1 && state.previousRouteHash && !state.previousRouteHash.startsWith('#/product-view/')) {
+        closeModal('product-modal');
+      } else {
+        navigate('home');
+      }
+    });
+    document.getElementById('product-modal-home')?.addEventListener('click', () => navigate('home'));
     document.getElementById('product-modal')?.addEventListener('click', (e) => { if (e.target.id === 'product-modal') closeModal('product-modal'); });
     document.getElementById('admin-login-close')?.addEventListener('click', () => closeModal('admin-login-modal'));
     document.getElementById('admin-login-modal')?.addEventListener('click', (e) => { if (e.target.id === 'admin-login-modal') closeModal('admin-login-modal'); });
@@ -2911,11 +2960,13 @@
       }
     }, true);
 
-    window.addEventListener('hashchange', () => {
+    const handleRouteFromBrowser = () => {
       const parsed = parseHashRoute(window.location.hash);
-      if (parsed.type === 'page') navigate(parsed.page, { preserveFilters: true, scroll: false });
+      if (parsed.type === 'page') navigate(parsed.page, { preserveFilters: true, scroll: false, skipHistory: true });
       else applyDeepLink(parsed);
-    });
+    };
+    window.addEventListener('hashchange', handleRouteFromBrowser);
+    window.addEventListener('popstate', handleRouteFromBrowser);
   }
 
   /* ---------------- Boot ---------------- */
@@ -2928,15 +2979,28 @@
     initPromoCarousel();
     initProductsInfiniteScroll();
     bindEvents();
-    const initialHash = window.location.hash.replace(/^#\/?/, '') || 'home';
-    const initialParsed = parseHashRoute(initialHash);
+
+    // Check BOTH query string (?slug=, ?product=, ?id=, ?p=, ?q=) AND hash route (#/product-view/...)
+    const qParams = new URLSearchParams(window.location.search || '');
+    const qProd = qParams.get('slug') || qParams.get('product') || qParams.get('name') || qParams.get('id') || qParams.get('p') || '';
+    const qSearch = qParams.get('q') || qParams.get('search') || '';
+    let initialParsed;
+    if (qProd) {
+      initialParsed = { type: 'product', slug: String(qProd).toLowerCase() };
+    } else if (qSearch) {
+      initialParsed = { type: 'search', query: qSearch };
+    } else {
+      const initialHash = window.location.hash.replace(/^#\/?/, '') || 'home';
+      initialParsed = parseHashRoute(initialHash);
+    }
+
     if (initialParsed.type === 'page') {
-      navigate(initialParsed.page, { scroll: false });
+      navigate(initialParsed.page, { scroll: false, replace: true });
     } else if (loadedSync) {
       applyDeepLink(initialParsed);
     } else {
       state.pendingDeepLink = initialParsed;
-      navigate('products', { preserveFilters: true, scroll: false });
+      navigate('products', { preserveFilters: true, scroll: false, replace: true });
     }
     refreshIcons();
     if (!loadedSync) {

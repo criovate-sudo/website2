@@ -6,14 +6,24 @@
   <title>Redirecting... | IKONIX Calibration Qatar</title>
   <meta name="robots" content="noindex, follow" />
   <script>
-    // GitHub Pages SPA redirect for custom domain (https://ikonixcalibration.com)
-    // Handles legacy PHP/HTML links like /product-view/index.php, /product-view/, /product-view/testo-270-...
+    // GitHub Pages SPA redirect for https://ikonixcalibration.com
+    // Preserves product slugs & query parameters from Google Search / old PHP links!
     (function () {
       var l = window.location;
       var raw = (l.pathname || '/').replace(/\/+$/, '');
       var lower = raw.toLowerCase();
+      var params = new URLSearchParams(l.search || '');
+      var qProd = params.get('slug') || params.get('product') || params.get('name') || params.get('id') || params.get('p') || '';
 
-      // Legacy directory or index.php / index.html URLs -> clean products or home route
+      if (qProd) {
+        l.replace(l.protocol + '//' + l.host + '/#/product-view/' + encodeURIComponent(qProd));
+        return;
+      }
+      var qSearch = params.get('q') || params.get('search') || '';
+      if (qSearch) {
+        l.replace(l.protocol + '//' + l.host + '/#/products?q=' + encodeURIComponent(qSearch));
+        return;
+      }
       if (!raw || lower === '/404.html' || lower === '/index.html' || lower === '/index.php') {
         l.replace(l.protocol + '//' + l.host + '/#/home');
         return;
@@ -22,20 +32,20 @@
         l.replace(l.protocol + '//' + l.host + '/#/products');
         return;
       }
-      if (lower.endsWith('/index.php') || lower.endsWith('/index.html')) {
-        raw = raw.replace(/\/index\.(php|html)$/i, '') || '/home';
-      }
-      // Redirect direct product/category/brand URLs into clean SPA hash routes
-      var target = l.protocol + '//' + l.host + '/#' + raw + (l.search || '');
-      l.replace(target);
+      // Normalize alternate legacy prefixes (/product/, /products/, /item/) -> /product-view/
+      raw = raw
+        .replace(/^\/(product|products|item)\/([^\/]+)$/i, '/product-view/$2')
+        .replace(/\/index\.(php|html)$/i, '');
+      if (!raw) raw = '/home';
+      l.replace(l.protocol + '//' + l.host + '/#' + raw);
     })();
   </script>
-  <meta http-equiv="refresh" content="0; url=https://ikonixcalibration.com/#/products" />
+  <meta http-equiv="refresh" content="0; url=https://ikonixcalibration.com/#/home" />
 </head>
 <body style="font-family:system-ui,-apple-system,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#fff;color:#18181b;margin:0;padding:24px;text-align:center;">
   <div>
     <h1 style="font-size:20px;margin:0 0 8px;color:#ea580c;">IKONIX Calibration Qatar</h1>
-    <p style="font-size:14px;color:#52525b;margin:0 0 16px;">Redirecting you to our product catalog...</p>
+    <p style="font-size:14px;color:#52525b;margin:0 0 16px;">Opening your requested product page...</p>
     <a href="https://ikonixcalibration.com/#/products" style="display:inline-block;padding:10px 20px;border-radius:999px;background:#ea580c;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Browse All Products</a>
   </div>
 </body>
